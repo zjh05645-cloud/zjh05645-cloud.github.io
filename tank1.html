@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>高位水箱重力给水监控</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:linear-gradient(145deg,#1a2332,#0f1620);min-height:100vh;display:flex;justify-content:center;align-items:center;font-family:"Microsoft YaHei",sans-serif;padding:20px}
+.container{background:rgba(255,255,255,.04);backdrop-filter:blur(12px);border-radius:28px;padding:30px 35px;box-shadow:0 25px 60px rgba(0,0,0,.7);max-width:1110px;width:100%}
+h1{text-align:center;color:#c8daf0;font-size:22px;font-weight:500;letter-spacing:3px;margin-bottom:16px}
+h1 small{font-weight:300;font-size:14px;color:#7a9bcb;display:block;margin-top:4px}
+.wrap{width:100%;background:radial-gradient(ellipse at 50% 60%,#1e2d3f,#0d1520);border-radius:18px;overflow:hidden}
+canvas{display:block;width:100%;aspect-ratio:1040/700}
+.ctrl{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:12px 20px;margin-top:18px;padding:14px 20px;background:rgba(0,0,0,.3);border-radius:14px}
+.btn{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);color:#c8daf0;padding:7px 18px;border-radius:8px;font-size:13px;cursor:pointer;transition:all .2s;font-family:inherit}
+.btn:hover{background:rgba(80,160,255,.2)}
+.btn.on{background:rgba(80,200,120,.2);border-color:#50c878;color:#8fecb0}
+.btn.pri{background:rgba(50,130,255,.18)}
+.bd{display:inline-flex;align-items:center;gap:6px;color:#7a9bcb;font-size:13px}
+.bd .d{width:10px;height:10px;border-radius:50%;display:inline-block}
+.bd .d.gr{background:#50c878;box-shadow:0 0 12px rgba(80,200,120,.5)}
+.bd .d.gy{background:#405a78}
+.sr{display:flex;flex-wrap:wrap;justify-content:center;gap:10px 28px;margin-top:12px;padding:10px 16px;background:rgba(0,0,0,.2);border-radius:10px;font-size:13px;color:#8ba4c4}
+.sr span{display:flex;align-items:center;gap:6px}
+.v{font-weight:600;color:#c8daf0;min-width:40px;text-align:center}
+.spd{width:100px;height:4px;-webkit-appearance:none;background:linear-gradient(90deg,#2a4a6a,#50b8ff);border-radius:2px;outline:none}
+.spd::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:radial-gradient(circle,#70ccff,#3080d0);cursor:pointer}
+.lg{display:flex;flex-wrap:wrap;justify-content:center;gap:8px 22px;margin:10px 0 0;font-size:12px;color:#6080a0}
+.lg i{display:flex;align-items:center;gap:6px}
+.lg i s{width:22px;height:3px;border-radius:2px}
+@media(max-width:700px){.container{padding:15px}.ctrl{flex-direction:column}}
+</style>
+</head>
+<body>
+<div class="container">
+<h1>&#x1f3e2; &#x9ad8;&#x4f4d;&#x6c34;&#x7bb1;(&#x91cd;&#x529b;&#x5f0f;)&#x7ed9;&#x6c34;&#x76d1;&#x63a7;&#x539f;&#x7406;<small>Gravity Water Supply &mdash; Interactive Animation</small></h1>
+<div class="wrap"><canvas id="c" width="1040" height="700"></canvas></div>
+<div class="ctrl">
+<div><button class="btn pri" id="bp">&#x1f504; &#x624b;&#x52a8;&#x542f;/&#x505c;&#x6c34;&#x6cf5;</button></div>
+<div><button class="btn" id="ba">&#x26a1; &#x81ea;&#x52a8;&#x6a21;&#x5f0f;</button><button class="btn on" id="bm">&#x1f590;&#xfe0f; &#x624b;&#x52a8;&#x6a21;&#x5f0f;</button></div>
+<div><label>&#x23f1; &#x901f;&#x5ea6;</label><input type="range" class="spd" id="sp" min="1" max="10" value="4"></div>
+<div class="bd" id="bd"><span class="d gy"></span> &#x624b;&#x52a8;&#x6a21;&#x5f0f;</div>
+</div>
+<div class="sr">
+<span>&#x1f4a7; &#x6c34;&#x4f4d; <span class="v" id="v1">55</span>%</span>
+<span>&#x1f4b0; &#x6d41;&#x91cf; <span class="v" id="v2">0.0</span> L/s</span>
+<span>&#x2699;&#xfe0f; &#x6c34;&#x6cf5; <span class="v" id="v3">&#x505c;&#x6b62;</span></span>
+<span>&#x1f4ca; &#x538b;&#x5dee; <span class="v" id="v4">0.00</span> bar</span>
+</div>
+<div class="lg">
+<i><s style="background:#50c878"></s> &#x6c34;&#x6d41;</i>
+<i><s style="background:#ffb040"></s> &#x4fe1;&#x53f7;&#x7ebf;</i>
+<i><s style="background:#ff6060"></s> &#x9ad8;&#x6c34;&#x4f4d;</i>
+<i><s style="background:#40b0ff"></s> &#x4f4e;&#x6c34;&#x4f4d;</i>
+<i><s style="background:#cc88ff"></s> &#x538b;&#x5dee;&#x4fe1;&#x53f7;</i>
+</div>
+</div>
+<script>
+(function() {
+  var c = document.getElementById("c");
+  var x = c.getContext("2d");
+  var W = 1040, H = 700;
+  var S = { l: 0.55, p: 0, a: 0, m: 0, d: 0.35, sp: 4, t: 0 };
+
+  function dr(xx, yy, w, h, r, f, s) {
+    x.beginPath();
+    x.moveTo(xx + r, yy);
+    x.lineTo(xx + w - r, yy);
+    x.arcTo(xx + w, yy, xx + w, yy + r, r);
+    x.lineTo(xx + w, yy + h - r);
+    x.arcTo(xx + w, yy + h, xx + w - r, yy + h, r);
+    x.lineTo(xx + r, yy + h);
+    x.arcTo(xx, yy + h, xx, yy + h - r, r);
+    x.lineTo(xx, yy + r);
+    x.arcTo(xx, yy, xx + r, yy, r);
+    x.closePath();
+    if (f) { x.fillStyle = f; x.fill(); }
+    if (s) { x.strokeStyle = s; x.lineWidth = 2; x.stroke(); }
+  }
+
+  function pu(cx, cy, r, lb) {
+    var R = 28;
+    x.beginPath();
+    x.arc(cx, cy, R, 0, 2 * Math.PI);
+    x.fillStyle = r ? "rgba(80,200,120,0.15)" : "rgba(60,70,90,0.3)";
+    x.fill();
+    x.strokeStyle = r ? "#50c878" : "#4a6080";
+    x.lineWidth = 2.2;
+    x.stroke();
+    var ang = S.t * (r ? 6 : 0.3);
+    x.save();
+    x.translate(cx, cy);
+    x.rotate(ang);
+    for (var i = 0; i < 4; i++) {
+      x.save();
+      x.rotate(i * Math.PI / 2);
+      x.beginPath();
+      x.moveTo(0, 0);
+      x.lineTo(18, -4);
+      x.lineTo(22, 0);
+      x.lineTo(18, 4);
+      x.closePath();
+      x.fillStyle = r ? "#50c878" : "#405a78";
+      x.globalAlpha = 0.7;
+      x.fill();
+      x.restore();
+    }
+    x.restore();
+    x.beginPath();
+    x.arc(cx, cy, 6, 0, 2 * Math.PI);
+    x.fillStyle = r ? "#50c878" : "#4a6080";
+    x.fill();
+    x.fillStyle = "#8ba4c4";
+    x.font = "11px sans-serif";
+    x.textAlign = "center";
+    x.fillText(lb || "水泵", cx, cy + R + 18);
+  }
+
+  function drw() {
+    x.clearRect(0, 0, W, H);
+    var g = x.createRadialGradient(500, 300, 100, 500, 300, 600);
+    g.addColorStop(0, "#1a2a3c");
+    g.addColorStop(1, "#0a111a");
+    x.fillStyle = g;
+    x.fillRect(0, 0, W, H);
+
+    // Building outline & floors
+    x.strokeStyle = "rgba(255,255,255,0.03)";
+    x.lineWidth = 1;
+    x.setLineDash([4, 8]);
+    x.strokeRect(30, 30, 980, 640);
+    x.setLineDash([]);
+    x.fillStyle = "rgba(255,255,255,0.04)";
+    x.font = "11px sans-serif";
+    x.textAlign = "left";
+    for (var i = 0; i < 5; i++) {
+      var yy = 130 + i * 108;
+      x.fillRect(50, yy, 940, 1);
+      x.fillStyle = "rgba(255,255,255,0.08)";
+      x.fillText((4 - i) + "F", 60, yy - 4);
+      x.fillStyle = "rgba(255,255,255,0.04)";
+    }
+
+    // Water tank
+    var tx = 290, ty = 60, tw = 260, th = 160;
+    dr(tx, ty, tw, th, 8, "rgba(30,50,80,0.5)", "rgba(100,160,220,0.45)");
+    var wH = th * 0.85;
+    var level = Math.max(0.02, Math.min(0.98, S.l));
+    var wf = wH * level;
+    x.save();
+    x.beginPath();
+    x.rect(tx + 4, ty + th - 6 - wf, tw - 8, wf);
+    x.closePath();
+    var wg = x.createLinearGradient(0, ty + th, 0, ty);
+    wg.addColorStop(0, "rgba(50,180,255,0.6)");
+    wg.addColorStop(0.5, "rgba(30,140,230,0.45)");
+    wg.addColorStop(1, "rgba(20,100,200,0.25)");
+    x.fillStyle = wg;
+    x.fill();
+
+    // Wave
+    var wY = ty + th - 6 - wf;
+    x.beginPath();
+    x.moveTo(tx + 4, wY);
+    for (var a = 0; a <= tw - 8; a += 2) {
+      x.lineTo(tx + 4 + a, wY + Math.sin(a / 15 + S.t * 2) * 2);
+    }
+    x.lineTo(tx + tw - 4, wY);
+    x.closePath();
+    x.fillStyle = "rgba(100,220,255,0.15)";
+    x.fill();
+
+    // High/low water marks
+    var hY = ty + 22, lY = ty + th - 30;
+    x.setLineDash([4, 4]);
+    x.strokeStyle = "rgba(255,96,96,0.4)";
+    x.lineWidth = 1;
+    x.beginPath();
+    x.moveTo(tx - 10, hY);
+    x.lineTo(tx + tw + 10, hY);
+    x.stroke();
+    x.fillStyle = "#ff6060";
+    x.font = "12px sans-serif";
+    x.textAlign = "left";
+    x.fillText("高水位 H", tx + tw + 14, hY + 4);
+    x.strokeStyle = "rgba(64,176,255,0.4)";
+    x.beginPath();
+    x.moveTo(tx - 10, lY);
+    x.lineTo(tx + tw + 10, lY);
+    x.stroke();
+    x.fillStyle = "#40b0ff";
+    x.fillText("低水位 L", tx + tw + 14, lY + 4);
+    x.setLineDash([]);
+
+    x.fillStyle = "#b0cce8";
+    x.font = "bold 14px sans-serif";
+    x.textAlign = "center";
+    x.fillText("💧 高位水箱", tx + tw / 2, ty - 10);
+    x.font = "11px sans-serif";
+    x.fillStyle = "#7088a8";
+    x.fillText("(屋顶水箱)", tx + tw / 2, ty + 6);
+
+    // Down pipe
+    var dx = 420, dT = ty + th - 6;
+    x.strokeStyle = "rgba(100,200,255,0.6)";
+    x.lineWidth = 4;
+    x.beginPath();
+    x.moveTo(dx, dT);
+    x.lineTo(dx, 630);
+    x.stroke();
+
+    // Flow particles
+    var hasFlow = S.p == 1 || S.l > 0.1;
+    var flowRate = hasFlow ? Math.max(0.2, S.l * 0.6 + (S.p == 1 ? 0.3 : 0)) : 0;
+    var pCount = Math.floor(16 * flowRate * (S.sp / 4));
+    x.save();
+    for (var i = 0; i < pCount; i++) {
+      var tt = (S.t * 30 * (S.sp / 4) + i * 70) % 410;
+      var py = dT + tt;
+      if (py > 630) continue;
+      var alpha = 0.3 + 0.5 * (1 - tt / 410);
+      x.beginPath();
+      x.arc(dx + Math.sin(tt * 0.1 + i) * 3, py, 2 + Math.sin(tt * 0.2 + i) * 0.8, 0, 2 * Math.PI);
+      x.fillStyle = "rgba(100,220,255," + alpha + ")";
+      x.fill();
+    }
+    x.restore();
+
+    // City water supply
+    x.strokeStyle = "rgba(160,160,180,0.4)";
+    x.lineWidth = 3;
+    x.beginPath();
+    x.moveTo(80, 430);
+    x.lineTo(370, 430);
+    x.stroke();
+    x.fillStyle = "#8090a8";
+    x.font = "11px sans-serif";
+    x.textAlign = "left";
+    x.fillText("💰 城市供水管网", 80, 415);
+
+    // Pumps
+    var pY = 400;
+    pu(420, pY, S.p == 1, "主泵");
+    pu(540, pY, false, "备用泵");
+    x.fillStyle = "#6080a0";
+    x.font = "10px sans-serif";
+    x.textAlign = "center";
+    x.fillText("(备用)", 540, pY + 32);
+
+    // Pipe connections
+    x.strokeStyle = "rgba(100,200,255,0.3)";
+    x.lineWidth = 3;
+    x.beginPath(); x.moveTo(370, 430); x.lineTo(392, 430); x.stroke();
+    x.beginPath(); x.moveTo(448, 430); x.lineTo(520, 430); x.stroke();
+    x.beginPath(); x.moveTo(560, 430); x.lineTo(600, 430); x.stroke();
+
+    // Check valve
+    x.fillStyle = "rgba(180,200,220,0.5)";
+    x.beginPath(); x.moveTo(468, 416); x.lineTo(478, 430); x.lineTo(468, 444); x.closePath(); x.fill();
+    x.strokeStyle = "rgba(180,200,220,0.6)"; x.lineWidth = 1.5; x.stroke();
+
+    // Supply down pipe
+    x.strokeStyle = "rgba(80,200,120,0.5)";
+    x.lineWidth = 4;
+    x.setLineDash([8, 4]);
+    x.beginPath(); x.moveTo(420, 440); x.lineTo(420, 630); x.stroke();
+    x.setLineDash([]);
+
+    // Tap
+    x.fillStyle = "rgba(80,200,120,0.15)";
+    x.beginPath(); x.arc(420, 630, 12, 0, 2 * Math.PI); x.fill();
+    x.strokeStyle = "rgba(80,200,120,0.4)"; x.lineWidth = 1.5; x.stroke();
+    x.fillStyle = "#a0c8b0"; x.font = "10px sans-serif"; x.textAlign = "center";
+    x.fillText("供水", 420, 652);
+    var tA = 0.3 + 0.2 * Math.sin(S.t * 1.5);
+    x.fillStyle = "rgba(80,200,120," + tA + ")";
+    x.font = "16px sans-serif";
+    x.fillText("💿", 420, 670);
+
+    // Sensors
+    x.fillStyle = "#40b0ff";
+    x.beginPath(); x.arc(tx + tw - 30, ty + th - 40, 5, 0, 2 * Math.PI); x.fill();
+    x.fillStyle = "#80b8e8"; x.font = "12px sans-serif"; x.textAlign = "right";
+    x.fillText("液位传感器 D", tx + tw - 36, ty + th - 36);
+
+    x.fillStyle = "#cc88ff";
+    x.beginPath(); x.arc(380, 380, 5, 0, 2 * Math.PI); x.fill();
+    x.fillStyle = "#b090d0"; x.font = "11px sans-serif"; x.textAlign = "right";
+    x.fillText("压差 △P", 374, 376);
+
+    // Controller
+    var CX = 750, CY = 220, CW = 220, CH = 160;
+    dr(CX, CY, CW, CH, 10, "rgba(20,40,70,0.6)", "rgba(100,180,255,0.3)");
+    x.fillStyle = "#a0c8f0"; x.font = "bold 13px sans-serif"; x.textAlign = "center";
+    x.fillText("现场控制器", CX + CW / 2, CY + 22);
+    x.fillStyle = "#6088b0"; x.font = "10px sans-serif";
+    x.fillText("(DDC)", CX + CW / 2, CY + 38);
+
+    // LED indicators
+    var LY = CY + 52;
+    var ledItems = [
+      ["水位状态", S.l > 0.8 ? "#50c878" : (S.l < 0.2 ? "#ff503c" : "#ffb040")],
+      ["水泵状态", S.p == 1 ? "#50c878" : "#405a78"],
+      ["压差信号", "#cc88ff"],
+      ["供水正常", (S.p == 1 && S.l > 0.15) ? "#50c878" : "#405a78"]
+    ];
+    for (var idx = 0; idx < ledItems.length; idx++) {
+      var iy = LY + idx * 26;
+      x.beginPath(); x.arc(CX + 20, iy, 5, 0, 2 * Math.PI);
+      x.fillStyle = ledItems[idx][1];
+      if (ledItems[idx][1] != "#405a78") {
+        x.shadowColor = ledItems[idx][1];
+        x.shadowBlur = 8;
+      }
+      x.fill();
+      x.shadowBlur = 0;
+      x.fillStyle = "#7a9bc0"; x.font = "12px sans-serif"; x.textAlign = "left";
+      x.fillText(ledItems[idx][0], CX + 32, iy + 4);
+    }
+
+    // Signal lines
+    function sg(x1, y1, x2, y2, c) {
+      x.save(); x.setLineDash([6, 6]); x.strokeStyle = c; x.lineWidth = 1.8; x.globalAlpha = 0.7;
+      x.beginPath(); x.moveTo(x1, y1); x.lineTo(x2, y2); x.stroke(); x.restore();
+    }
+    sg(tx + tw - 30, ty + th - 40, CX, LY, "#40b0ff");
+    sg(380, 380, CX, LY + 52, "#cc88ff");
+    sg(CX, LY + 78, 420, pY - 10, "#ffb040");
+    sg(420, pY + 10, CX, LY + 26, "#ffb040");
+
+    // Signal labels
+    x.save();
+    x.font = "10px sans-serif"; x.fillStyle = "#ffb040"; x.textAlign = "left";
+    x.fillText("水泵启/停", 560, 335);
+    x.fillText("水泵状态", 560, 365);
+    x.fillStyle = "#40b0ff"; x.fillText("液位信号 D", 480, 195);
+    x.fillStyle = "#cc88ff"; x.fillText("压差信号", 430, 310);
+    x.restore();
+
+    // Border & status
+    x.strokeStyle = "rgba(255,255,255,0.05)"; x.lineWidth = 1;
+    x.strokeRect(25, 25, 990, 650);
+    var st = S.a == 1 ? "自动模式" : "手动模式";
+    x.fillStyle = S.a == 1 ? "#50c878" : "#ffb040";
+    x.font = "14px sans-serif"; x.textAlign = "right";
+    x.fillText("⚙️ " + st, 1020, 50);
+    x.fillStyle = "rgba(255,255,255,0.12)"; x.font = "10px sans-serif";
+    x.fillText("v2.0 高位水箱重力给水监控", 1020, 668);
+  }
+
+  function up(dt) {
+    S.t = S.t + dt * 0.02 * S.sp;
+    S.d = 0.3 + 0.15 * Math.sin(S.t * 0.4) + 0.1 * Math.sin(S.t * 0.7 + 1);
+
+    // Auto mode logic
+    if (S.a == 1) {
+      if (S.l < 0.2) { S.p = 1; }
+      else if (S.l > 0.85) { S.p = 0; }
+      if (S.l < 0.3 && S.p == 0) { S.p = 1; }
+    } else {
+      S.p = S.m;
+    }
+
+    var outFlow = S.d * 0.008 * S.sp;
+    var inFlow = 0;
+    if (S.p == 1) { inFlow = 0.018 * S.sp; }
+    var delta = inFlow - outFlow;
+    S.l = Math.max(0.01, Math.min(0.99, S.l + delta * dt * 0.02));
+
+    // Update UI
+    document.getElementById("v1").textContent = Math.round(S.l * 100);
+    document.getElementById("v3").textContent = S.p == 1 ? "运行中" : "停止";
+    document.getElementById("v3").style.color = S.p == 1 ? "#50c878" : "#ff6060";
+    var flowVal = "0.0";
+    if (S.p == 1) { flowVal = (2.5 + S.l * 2).toFixed(1); }
+    document.getElementById("v2").textContent = flowVal;
+    var pressVal = (S.l * 0.5).toFixed(2);
+    if (S.p == 1) { pressVal = (1.2 + S.l * 0.8).toFixed(2); }
+    document.getElementById("v4").textContent = pressVal;
+  }
+
+  var lt = 0;
+  function loop(t) {
+    var dt = 16;
+    if (lt != 0) { dt = Math.min(t - lt, 50); }
+    lt = t;
+    up(dt);
+    drw();
+    requestAnimationFrame(loop);
+  }
+
+  // Buttons
+  document.getElementById("bp").onclick = function() {
+    if (S.a == 1) {
+      S.a = 0;
+      document.getElementById("ba").classList.remove("on");
+      document.getElementById("bm").classList.add("on");
+      document.getElementById("bd").innerHTML = "<span class='d gy'></span> 手动模式";
+    }
+    S.m = (S.m == 1) ? 0 : 1;
+    S.p = S.m;
+    document.getElementById("bp").textContent = (S.m == 1) ? "⏹ 停止水泵" : "🔄 手动启/停水泵";
+    if (S.m == 1) { document.getElementById("bp").classList.add("on"); }
+    else { document.getElementById("bp").classList.remove("on"); }
+  };
+
+  document.getElementById("ba").onclick = function() {
+    S.a = 1;
+    document.getElementById("ba").classList.add("on");
+    document.getElementById("bm").classList.remove("on");
+    document.getElementById("bd").innerHTML = "<span class='d gr'></span> 自动模式";
+    document.getElementById("bp").textContent = "🔄 手动启/停水泵";
+    document.getElementById("bp").classList.remove("on");
+  };
+
+  document.getElementById("bm").onclick = function() {
+    S.a = 0; S.m = 0; S.p = 0;
+    document.getElementById("bm").classList.add("on");
+    document.getElementById("ba").classList.remove("on");
+    document.getElementById("bd").innerHTML = "<span class='d gy'></span> 手动模式";
+    document.getElementById("bp").textContent = "🔄 手动启/停水泵";
+    document.getElementById("bp").classList.remove("on");
+  };
+
+  document.getElementById("sp").oninput = function(e) {
+    S.sp = parseInt(e.target.value);
+  };
+
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
